@@ -1,0 +1,406 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --ink: #292929;
+
+    /* stage and surfaces */
+    --background: #f6f6f6; /* the calm grey stage between plates */
+    --card: #ffffff;
+    --popover: #ffffff;
+    --foreground: #292929;
+    --card-foreground: #292929;
+
+    /* ink-derived neutrals */
+    --border: rgba(41, 41, 41, 0.12);
+    --input: rgba(41, 41, 41, 0.14);
+    --accent: rgba(41, 41, 41, 0.05); /* hover wash */
+    --accent-foreground: #292929;
+    --muted: rgba(41, 41, 41, 0.05);
+    --muted-foreground: #6d6d6d;
+
+    /* the one accent, and its focus ring */
+    --primary: #305dde;
+    --primary-foreground: #ffffff;
+    --ring: #3ba6f1;
+
+    /* secondary controls: flat grey, no border */
+    --secondary: #eaeaea;
+    --secondary-foreground: #292929;
+
+    /* semantic tints */
+    --destructive: #dc2626;
+    --destructive-foreground: #b91c1c;
+    --success: #10b981;
+    --success-foreground: #047857;
+    --warning: #f59e0b;
+    --warning-foreground: #b45309;
+    --info: #3b82f6;
+    --info-foreground: #1d4ed8;
+
+    /* charts */
+    --chart-1: #296ff0;
+
+    /* radius */
+    --radius: 0.625rem;
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+
+    /* elevation is binary */
+    --shadow-resting: 0 1px 2px rgba(0, 0, 0, 0.05);
+    --shadow-floating: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.06);
+  }
+
+  @theme inline {
+    --color-background: var(--background);
+    --color-card: var(--card);
+    --color-popover: var(--popover);
+    --color-foreground: var(--foreground);
+    --color-card-foreground: var(--card-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-ring: var(--ring);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-success: var(--success);
+    --color-success-foreground: var(--success-foreground);
+    --color-warning: var(--warning);
+    --color-warning-foreground: var(--warning-foreground);
+    --color-info: var(--info);
+    --color-info-foreground: var(--info-foreground);
+    --color-chart-1: var(--chart-1);
+    --color-ink: var(--ink);
+  }
+}
+
+/* Base discipline */
+html {
+  scroll-behavior: smooth;
+  background: #f6f6f6;
+}
+
+body {
+  background: #f6f6f6;
+  color: var(--foreground);
+  overflow-x: clip;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+}
+
+code, kbd, samp, pre {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Skeleton animation */
+@keyframes oa-skeleton {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.oa-skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(41, 41, 41, 0.05) 25%,
+    rgba(41, 41, 41, 0.10) 50%,
+    rgba(41, 41, 41, 0.05) 75%
+  );
+  background-size: 200% 100%;
+  animation: oa-skeleton 1.8s infinite linear;
+}
+
+/* Data arrives by focus blur */
+@keyframes oa-arrive {
+  from {
+    opacity: 0.4;
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+.oa-arrive {
+  animation: oa-arrive 0.3s ease-out;
+  filter: blur(0);
+}
+
+/* Toast physics */
+@keyframes oa-toast-success-odd {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.025); }
+  60% { transform: scale(0.99); }
+  100% { transform: scale(1); }
+}
+
+@keyframes oa-toast-success-even {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.025); }
+  60% { transform: scale(0.99); }
+  100% { transform: scale(1); }
+}
+
+@keyframes oa-toast-error-odd {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-3px, 0); }
+  50% { transform: translate(3px, 0); }
+  75% { transform: translate(-3px, 0); }
+  100% { transform: translate(0, 0); }
+}
+
+@keyframes oa-toast-error-even {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-3px, 0); }
+  50% { transform: translate(3px, 0); }
+  75% { transform: translate(-3px, 0); }
+  100% { transform: translate(0, 0); }
+}
+
+/* Scroll reveal (marketing pages): 14px travel */
+.reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 0.7s ease-out,
+    transform 0.7s ease-out;
+  transition-delay: var(--reveal-delay, 0s);
+}
+
+.reveal.is-inview {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ========================================================================= */
+/* Astra Sovereign Runtime Authentic Micro-Animations                        */
+/* ========================================================================= */
+
+/* 1. Realtime Telemetry Feed Entry */
+@keyframes astra-feed-slide {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-astra-feed {
+  animation: astra-feed-slide 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* 2. Realistic Human Mouse Cursor (Perception / Masking Card) */
+@keyframes astra-cursor-mask {
+  0% {
+    transform: translate(220px, 20px);
+    opacity: 0;
+  }
+  10% {
+    transform: translate(190px, 35px);
+    opacity: 1;
+  }
+  38% {
+    transform: translate(154px, 114px);
+    opacity: 1;
+  }
+  46% {
+    transform: translate(154px, 114px) scale(0.86);
+  }
+  54% {
+    transform: translate(154px, 114px) scale(1);
+  }
+  74% {
+    transform: translate(200px, 70px);
+    opacity: 1;
+  }
+  88%, 100% {
+    transform: translate(220px, 20px);
+    opacity: 0;
+  }
+}
+
+.animate-astra-cursor-mask {
+  animation: astra-cursor-mask 6s cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
+}
+
+/* Button & Secret Mask Reactions */
+@keyframes astra-mask-btn-state {
+  0%, 45% {
+    background-color: #292929;
+    color: #ffffff;
+  }
+  49%, 84% {
+    background-color: #047857;
+    color: #ffffff;
+  }
+  92%, 100% {
+    background-color: #292929;
+    color: #ffffff;
+  }
+}
+
+@keyframes astra-secret-blackout {
+  0%, 47% {
+    background-color: transparent;
+    color: #dc2626;
+    filter: none;
+  }
+  50%, 84% {
+    background-color: #292929;
+    color: transparent;
+    filter: blur(0);
+  }
+  92%, 100% {
+    background-color: transparent;
+    color: #dc2626;
+    filter: none;
+  }
+}
+
+.animate-astra-mask-btn {
+  animation: astra-mask-btn-state 6s ease-in-out infinite;
+}
+
+.animate-astra-blackout {
+  animation: astra-secret-blackout 6s ease-in-out infinite;
+}
+
+/* 3. Enclave Globe Map subtle slow drift */
+@keyframes astra-globe-drift {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-astra-globe {
+  animation: astra-globe-drift 32s linear infinite;
+}
+
+/* 4. Realistic Human Mouse Cursor (Sandbox Connect Card) */
+@keyframes astra-cursor-sandbox {
+  0% {
+    transform: translate(210px, 15px);
+    opacity: 0;
+  }
+  12% {
+    transform: translate(180px, 25px);
+    opacity: 1;
+  }
+  26% {
+    transform: translate(180px, 25px) scale(0.86);
+  }
+  32% {
+    transform: translate(180px, 25px) scale(1);
+  }
+  50% {
+    transform: translate(180px, 62px);
+    opacity: 1;
+  }
+  58% {
+    transform: translate(180px, 62px) scale(0.86);
+  }
+  64% {
+    transform: translate(180px, 62px) scale(1);
+  }
+  80% {
+    transform: translate(210px, 85px);
+    opacity: 1;
+  }
+  92%, 100% {
+    transform: translate(220px, 15px);
+    opacity: 0;
+  }
+}
+
+.animate-astra-cursor-sandbox {
+  animation: astra-cursor-sandbox 7s cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
+}
+
+@keyframes astra-sandbox-btn-1 {
+  0%, 25% {
+    background-color: #292929;
+    color: #ffffff;
+  }
+  28%, 86% {
+    background-color: #047857;
+    color: #ffffff;
+  }
+  94%, 100% {
+    background-color: #292929;
+    color: #ffffff;
+  }
+}
+
+.animate-astra-sandbox-btn-1 {
+  animation: astra-sandbox-btn-1 7s ease-in-out infinite;
+}
+
+/* 5. Dynamic Model Gateway Traveling Active Highlight */
+@keyframes astra-gateway-pulse {
+  0%, 16% {
+    border-color: rgba(48, 93, 222, 0.7);
+    background-color: #ffffff;
+    box-shadow: 0 0 0 1px rgba(48, 93, 222, 0.2), 0 2px 6px rgba(0,0,0,0.04);
+    transform: translateY(-1px);
+  }
+  22%, 100% {
+    border-color: rgba(41, 41, 41, 0.10);
+    background-color: #ffffff;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+    transform: translateY(0);
+  }
+}
+
+.animate-astra-model-1 { animation: astra-gateway-pulse 7.2s ease-in-out infinite 0s; }
+.animate-astra-model-2 { animation: astra-gateway-pulse 7.2s ease-in-out infinite 1.2s; }
+.animate-astra-model-3 { animation: astra-gateway-pulse 7.2s ease-in-out infinite 2.4s; }
+.animate-astra-model-4 { animation: astra-gateway-pulse 7.2s ease-in-out infinite 3.6s; }
+.animate-astra-model-5 { animation: astra-gateway-pulse 7.2s ease-in-out infinite 4.8s; }
+.animate-astra-model-6 { animation: astra-gateway-pulse 7.2s ease-in-out infinite 6.0s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: translateY(0);
+    transition: none;
+  }
+  .oa-arrive,
+  .animate-astra-feed,
+  .animate-astra-cursor-mask,
+  .animate-astra-mask-btn,
+  .animate-astra-blackout,
+  .animate-astra-globe,
+  .animate-astra-cursor-sandbox,
+  .animate-astra-sandbox-btn-1,
+  .animate-astra-model-1,
+  .animate-astra-model-2,
+  .animate-astra-model-3,
+  .animate-astra-model-4,
+  .animate-astra-model-5,
+  .animate-astra-model-6 {
+    animation: none !important;
+  }
+}
