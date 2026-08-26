@@ -1,0 +1,4 @@
+paddlepaddle
+paddleocr
+pypdfium2
+numpy
