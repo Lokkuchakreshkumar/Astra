@@ -1,6 +1,10 @@
 use ponytail skill
+before every ui/ux changes make sure you check beui skill in .agents/skills and also design-system-checklist mandatorily
 
 <!-- BEGIN:nextjs-agent-rules -->
+
+
+
 
 # This is NOT the Next.js you know
 

@@ -1,4 +1,6 @@
+@import url('https://fonts.googleapis.com/css2?family=Geist:ital,wght@0,100..900;1,100..900&display=swap');
 @import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
 
 @layer base {
   :root {
@@ -12,6 +14,21 @@
     --card-foreground: #292929;
 
     /* ink-derived neutrals */
+    --ink-2: #6d6d6d;
+    --ink-3: #9c9c9c;
+    --accent-ink: #171717;
+    --surface: #ffffff;
+    --surface-recessed: #f6f6f6;
+    --line: rgba(41, 41, 41, 0.12);
+    --hover: rgba(41, 41, 41, 0.05);
+
+    /* diff & syntax colors */
+    --green: #047857;
+    --green-tint: rgba(16, 185, 129, 0.10);
+    --red: #dc2626;
+    --red-tint: rgba(220, 38, 38, 0.08);
+    --orange: #ea580c;
+
     --border: rgba(41, 41, 41, 0.12);
     --input: rgba(41, 41, 41, 0.14);
     --accent: rgba(41, 41, 41, 0.05); /* hover wash */
@@ -83,7 +100,40 @@
     --color-info-foreground: var(--info-foreground);
     --color-chart-1: var(--chart-1);
     --color-ink: var(--ink);
+    --color-ink-2: var(--ink-2);
+    --color-ink-3: var(--ink-3);
+    --color-accent-ink: var(--accent-ink);
+    --color-surface: var(--surface);
+    --color-surface-recessed: var(--surface-recessed);
+    --color-line: var(--line);
+    --color-hover: var(--hover);
+    --color-green: var(--green);
+    --color-red: var(--red);
+    --color-orange: var(--orange);
+    --font-sans: var(--font-sans), "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-geist: var(--font-geist), "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: var(--font-mono), "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
+}
+
+.bg-green-tint {
+  background-color: var(--green-tint);
+}
+
+.bg-red-tint {
+  background-color: var(--red-tint);
+}
+
+.rounded-card {
+  border-radius: 18px;
+}
+
+.shadow-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.04);
+}
+
+.font-geist {
+  font-family: var(--font-geist), "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 /* Base discipline */
@@ -126,21 +176,66 @@ code, kbd, samp, pre {
   animation: oa-skeleton 1.8s infinite linear;
 }
 
-/* Data arrives by focus blur */
-@keyframes oa-arrive {
+/* Working label: light sweeps across the text */
+@keyframes oa-shimmer-text {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.oa-shimmer-text {
+  animation: oa-shimmer-text 1.4s linear infinite;
+}
+
+/* Trace rows arrive 4px below their slot */
+@keyframes oa-fade-up {
   from {
-    opacity: 0.4;
-    filter: blur(4px);
+    opacity: 0;
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+.oa-fade-up {
+  animation: oa-fade-up 320ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+/* Pop-in animation for floating popovers and menus */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.shadow-raised {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+
+/* Data arrives crisply without blur */
+@keyframes oa-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
 .oa-arrive {
-  animation: oa-arrive 0.3s ease-out;
-  filter: blur(0);
+  animation: oa-arrive 0.2s ease-out both;
 }
 
 /* Toast physics */
@@ -381,13 +476,56 @@ code, kbd, samp, pre {
 .animate-astra-model-5 { animation: astra-gateway-pulse 7.2s ease-in-out infinite 4.8s; }
 .animate-astra-model-6 { animation: astra-gateway-pulse 7.2s ease-in-out infinite 6.0s; }
 
+/* Sidebar rail collapse: copy fades and slides, icons keep their seat */
+.sidebar-copy {
+  transition:
+    opacity var(--sidebar-copy-duration, 180ms) var(--sidebar-easing, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform var(--sidebar-copy-duration, 180ms) var(--sidebar-easing, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+[data-sidebar-collapsed="true"] .sidebar-copy {
+  opacity: 0;
+  transform: translateX(calc(-1 * var(--sidebar-copy-offset, 8px)));
+  pointer-events: none;
+}
+
+.sidebar-collapse-control,
+.sidebar-expand-control,
+.sidebar-workspace-control {
+  transition:
+    opacity 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease,
+    transform 150ms ease;
+}
+
+[data-sidebar-collapsed="true"] .sidebar-collapse-control,
+[data-sidebar-collapsed="true"] .sidebar-workspace-control,
+[data-sidebar-collapsed="false"] .sidebar-expand-control {
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-sidebar-collapsed="true"] .sidebar-recents {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
   .reveal {
     opacity: 1;
     transform: translateY(0);
     transition: none;
   }
+  .oa-skeleton-shimmer,
+  .oa-pulse,
   .oa-arrive,
+  .oa-shimmer-text,
+  .oa-fade-up,
   .animate-astra-feed,
   .animate-astra-cursor-mask,
   .animate-astra-mask-btn,
@@ -400,7 +538,42 @@ code, kbd, samp, pre {
   .animate-astra-model-3,
   .animate-astra-model-4,
   .animate-astra-model-5,
-  .animate-astra-model-6 {
+  .animate-astra-model-6,
+  .t-matrix i {
     animation: none !important;
   }
 }
+
+/* Transitions.dev — Matrix dot loader */
+:root {
+  --matrix-cycle: 1200ms;
+  --matrix-base: rgba(41, 41, 41, 0.18);
+  --matrix-active: var(--ink, #292929);
+  --matrix-ease: ease-in-out;
+}
+
+.t-matrix {
+  display: inline-grid;
+  grid-template-columns: repeat(4, auto);
+  grid-auto-rows: auto;
+}
+.t-matrix i {
+  display: block;
+  background-color: var(--matrix-base);
+  animation: t-matrix-pulse var(--matrix-cycle) var(--matrix-ease) infinite;
+  animation-delay: calc(var(--d, 0) * 1ms);
+}
+.t-matrix i.is-gap {
+  visibility: hidden;
+  animation: none;
+}
+@keyframes t-matrix-pulse {
+  0%, 45%, 100% {
+    background-color: var(--matrix-base);
+  }
+  15% {
+    background-color: var(--matrix-active);
+  }
+}
+
+

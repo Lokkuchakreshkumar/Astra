@@ -1,160 +1,131 @@
 "use client";
 
 import * as React from "react";
-import { EyeOff, Server, Terminal, FileCode, CheckCircle2, Shield, Lock, Layers, Cpu, ArrowRight } from "lucide-react";
+import {
+  EyeOff,
+  Server,
+  Terminal,
+  FileCode,
+  ShieldCheck,
+  Zap,
+  Network,
+  Cpu,
+  Fingerprint
+} from "lucide-react";
 import { Reveal } from "@/components/oa/reveal";
-import { SquircleCard, SquircleCardRow } from "@/components/oa/squircle-card";
+
+const capabilities = [
+  {
+    icon: EyeOff,
+    iconColor: "text-[#305dde]",
+    iconBg: "bg-[#305dde]/10",
+    title: "Perception & Privacy Firewall",
+    description:
+      "Visual OCR redact, pixel-level auth token blackout, DOM tree sanitization, and deterministic HMAC pseudonymization under 1.2 ms.",
+  },
+  {
+    icon: Server,
+    iconColor: "text-[#ea580c]",
+    iconBg: "bg-[#ea580c]/10",
+    title: "Sovereign Model Gateway",
+    description:
+      "Route queries dynamically across cloud frontier endpoints and air-gapped on-premise weights (vLLM) with 8x context compaction.",
+  },
+  {
+    icon: Terminal,
+    iconColor: "text-[#8b5cf6]",
+    iconBg: "bg-[#8b5cf6]/10",
+    title: "Deterministic Tool Sandboxing",
+    description:
+      "Headless Chromium isolation, chroot copy-on-write restricted filesystem, and namespace jail microVMs with zero unauthorized egress.",
+  },
+  {
+    icon: FileCode,
+    iconColor: "text-[#10b981]",
+    iconBg: "bg-[#10b981]/10",
+    title: "Cryptographic Audit Ledger",
+    description:
+      "Tamper-evident SHA-256 hash chains per execution step, full context snapshot diffs, and real-time SIEM OpenTelemetry exports.",
+  },
+  {
+    icon: ShieldCheck,
+    iconColor: "text-[#ec4899]",
+    iconBg: "bg-[#ec4899]/10",
+    title: "Zero-Trust Secret Injection",
+    description:
+      "Inject enterprise credentials directly into isolated worker memory on-the-fly. API keys and passwords never hit the prompt LLM.",
+  },
+  {
+    icon: Network,
+    iconColor: "text-[#0284c7]",
+    iconBg: "bg-[#0284c7]/10",
+    title: "Air-Gapped Enterprise Vector RAG",
+    description:
+      "Embeddings and similarity queries remain strictly inside your VPC (Milvus/Qdrant) with zero external telemetry or caching leak.",
+  },
+  {
+    icon: Cpu,
+    iconColor: "text-[#059669]",
+    iconBg: "bg-[#059669]/10",
+    title: "Granular Policy Engine",
+    description:
+      "Define fine-grained operational policies in declarative YAML. Auto-quarantine unauthorized bash scripts and enforce human approval.",
+  },
+  {
+    icon: Fingerprint,
+    iconColor: "text-[#d97706]",
+    iconBg: "bg-[#d97706]/10",
+    title: "Signed Deliverable Verification",
+    description:
+      "Every generated artifact (DOCX, PDF, SQL, Code) is cryptographically signed with ephemeral HMAC keys for supply-chain integrity.",
+  },
+  {
+    icon: Zap,
+    iconColor: "text-[#9333ea]",
+    iconBg: "bg-[#9333ea]/10",
+    title: "Fast, by construction",
+    description:
+      "Ultra low-latency interception engine written in Rust. Context masking and egress checks complete in sub-millisecond overhead.",
+  },
+];
 
 export function WhatWeAre() {
   return (
-    <section id="architecture" className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-20 border-t border-border">
-      {/* Section Header */}
-      <Reveal delay={80}>
-        <div className="text-xs uppercase tracking-wider text-muted-foreground font-medium">
-          Core Capabilities
-        </div>
-        <h2 className="mt-1 text-2xl font-medium tracking-tight text-foreground sm:text-3xl">
-          What we are: The four architectural pillars
+    <section id="architecture" className="mx-auto max-w-5xl px-4 py-16 sm:px-6 sm:py-24">
+      {/* Section Header matching getopen.so centered headline */}
+      <Reveal delay={60} className="text-center max-w-2xl mx-auto">
+        <h2 className="text-2xl sm:text-4xl font-semibold tracking-tight text-foreground leading-tight sm:leading-snug">
+          Nothing here is an add-on, <br className="hidden sm:inline" />
+          and none of it costs extra.
         </h2>
-        <p className="mt-2 text-sm text-muted-foreground max-w-2xl leading-6">
-          Astra wraps the entire lifecycle of an AI agent with four purpose-built
-          runtime engines, ensuring total isolation and zero data exfiltration.
-        </p>
       </Reveal>
 
-      {/* 4 Pillars Squircle Cards Grid */}
-      <Reveal delay={160} className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Pillar 1: Perception & Privacy Firewall */}
-        <SquircleCard
-          title="Perception & Privacy Firewall"
-          badge="SIH26171"
-          icon={<EyeOff className="size-4 text-primary" />}
-        >
-          <SquircleCardRow
-            label="Visual screenshot PII masking"
-            value="<1.2 ms"
-            subtext="Local OCR"
-          />
-          <SquircleCardRow
-            label="Secret regex pattern matching"
-            value="120+ types"
-            subtext="AWS, JWT, SSH"
-          />
-          <SquircleCardRow
-            label="Pixel blackout for auth tokens"
-            value="Automatic"
-            subtext="Vision NER"
-          />
-          <SquircleCardRow
-            label="Deterministic pseudonymization"
-            value="Reversible"
-            subtext="HMAC-Vault"
-          />
-          <SquircleCardRow
-            label="DOM tree sanitization"
-            value="Zero leak"
-            subtext="Pre-inference"
-          />
-        </SquircleCard>
+      {/* 3x3 Card Grid matching getopen.so exact structure */}
+      <Reveal delay={120} className="mt-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+        {capabilities.map((item, idx) => {
+          const Icon = item.icon;
+          return (
+            <div
+              key={idx}
+              className="group relative flex flex-col justify-start rounded-[20px] bg-white p-6 sm:p-7 shadow-[0_1px_3px_rgba(0,0,0,0.02),0_4px_12px_rgba(0,0,0,0.03)] border border-black/[0.04] hover:shadow-[0_4px_20px_rgba(0,0,0,0.06)] hover:border-black/[0.08] transition-all duration-300"
+            >
+              {/* Icon Container */}
+              <div className="mb-4 inline-flex size-8 items-center justify-center">
+                <Icon className={`size-5 ${item.iconColor} stroke-[2.2]`} />
+              </div>
 
-        {/* Pillar 2: Sovereign Model Gateway */}
-        <SquircleCard
-          title="Sovereign Model Gateway"
-          badge="PS26117"
-          icon={<Server className="size-4 text-primary" />}
-        >
-          <SquircleCardRow
-            label="Cloud Frontier endpoint (OpenRouter)"
-            value="Claude, GPT-4o"
-            subtext="Demo ready"
-          />
-          <SquircleCardRow
-            label="Sovereign on-premise weights (vLLM)"
-            value="DeepSeek, Llama"
-            subtext="Air-gapped"
-          />
-          <SquircleCardRow
-            label="Application code refactoring needed"
-            value="0 lines"
-            subtext="Uniform SDK"
-          />
-          <SquircleCardRow
-            label="Dynamic context compaction"
-            value="8x saving"
-            subtext="Token prune"
-          />
-          <SquircleCardRow
-            label="Failover & circuit breakers"
-            value="Deterministic"
-            subtext="Zero halt"
-          />
-        </SquircleCard>
+              {/* Title with distinct color styling matching getopen.so */}
+              <h3 className={`text-[15px] font-semibold tracking-tight ${item.iconColor} mb-2`}>
+                {item.title}
+              </h3>
 
-        {/* Pillar 3: Sandboxed Tool Runtime */}
-        <SquircleCard
-          title="Deterministic Tool Sandboxing"
-          badge="Runtime"
-          icon={<Terminal className="size-4 text-primary" />}
-        >
-          <SquircleCardRow
-            label="Headless Chromium isolation"
-            value="Ephemeral"
-            subtext="No cookie leak"
-          />
-          <SquircleCardRow
-            label="Chroot restricted filesystem"
-            value="Locked"
-            subtext="Copy-on-write"
-          />
-          <SquircleCardRow
-            label="Restricted shell & Python microVM"
-            value="No egress"
-            subtext="Namespace jail"
-          />
-          <SquircleCardRow
-            label="Private enterprise vector RAG"
-            value="On-premise"
-            subtext="Milvus / Qdrant"
-          />
-          <SquircleCardRow
-            label="Human-in-the-loop triggers"
-            value="Configurable"
-            subtext="For deletes"
-          />
-        </SquircleCard>
-
-        {/* Pillar 4: Cryptographic Audit Ledger */}
-        <SquircleCard
-          title="Cryptographic Audit Ledger"
-          badge="Compliance"
-          icon={<FileCode className="size-4 text-primary" />}
-        >
-          <SquircleCardRow
-            label="Tamper-evident hash chain"
-            value="SHA-256"
-            subtext="Per step"
-          />
-          <SquircleCardRow
-            label="Full prompt & context snapshot diff"
-            value="Preserved"
-            subtext="Forensic view"
-          />
-          <SquircleCardRow
-            label="SIEM export (Splunk, Datadog)"
-            value="OpenTelemetry"
-            subtext="Real-time"
-          />
-          <SquircleCardRow
-            label="Deliverable signature verification"
-            value="HMAC-Signed"
-            subtext="Docx / PDF"
-          />
-          <SquircleCardRow
-            label="Time-travel execution replay"
-            value="Supported"
-            subtext="Deterministic"
-          />
-        </SquircleCard>
+              {/* Description */}
+              <p className="text-[13px] leading-relaxed text-[#6d6d6d]">
+                {item.description}
+              </p>
+            </div>
+          );
+        })}
       </Reveal>
     </section>
   );

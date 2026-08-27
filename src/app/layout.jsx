@@ -1,5 +1,11 @@
-import { Inter_Tight, Geist_Mono } from "next/font/google";
+import { Inter_Tight, Geist_Mono, Geist } from "next/font/google";
 import "./globals.css";
+
+const geist = Geist({
+  variable: "--font-geist",
+  subsets: ["latin"],
+  display: "swap",
+});
 
 const interTight = Inter_Tight({
   variable: "--font-sans",
@@ -42,7 +48,7 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${interTight.variable} ${geistMono.variable}`}>
+    <html lang="en" className={`${interTight.variable} ${geistMono.variable} ${geist.variable}`}>
       <body className="min-h-screen bg-[#f6f6f6] text-foreground antialiased selection:bg-primary/15 selection:text-primary">
         {children}
       </body>

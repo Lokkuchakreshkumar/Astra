@@ -32,6 +32,13 @@ yarn-error.log*
 
 # typescript / ide
 *.tsbuildinfo
+
 next-env.d.ts
 .idea/
+.env
 .vscode/
+
+# Astra harness artifacts
+harness/audit/
+harness/workspaces/
+harness/python/.venv/
