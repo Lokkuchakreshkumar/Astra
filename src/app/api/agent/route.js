@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { getAgentRuntime } from "@/lib/harness/runtime";
-import { evaluateToolCall } from "@/lib/harness/policy";
-import { writeAudit } from "@/lib/harness/audit";
-import { toTraceEntry } from "@/lib/harness/trace";
+import { getAgentRuntime } from "../../../lib/harness/runtime/index.js";
+import { evaluateToolCall } from "../../../lib/harness/policy.js";
+import { writeAudit } from "../../../lib/harness/audit.js";
+import { toTraceEntry } from "../../../lib/harness/trace.js";
+import { sanitizeText } from "../../../lib/harness/firewall/sanitizer.js";
 
 // POST { task, model? } → SSE stream of safe trace entries from the agent run.
 // Every tool call passes the Policy Engine before execution; everything is
@@ -16,7 +17,7 @@ export async function POST(request) {
   } catch {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
-  const { task, model, session, history, mcp_config, attachments } = body ?? {};
+  const { task, model, session, history, mcp_config, attachments, firewallMode = "balanced", policyPreset = "standard" } = body ?? {};
   if (!task || typeof task !== "string" || !task.trim()) {
     return Response.json({ error: "task is required." }, { status: 400 });
   }
@@ -35,7 +36,11 @@ export async function POST(request) {
     : path.join(process.cwd(), "harness", "workspaces", runId);
   fs.mkdirSync(workspace, { recursive: true });
 
-  // If user attached files, write them directly into the workspace
+  // 1. Sanitize incoming task prompt through Context Privacy Firewall (SIH26171)
+  const firewallResult = sanitizeText(task.trim(), { mode: firewallMode });
+  let fullTask = firewallResult.sanitizedText;
+
+  // If user attached files, write them directly into the workspace and scan content
   if (Array.isArray(attachments) && attachments.length > 0) {
     for (const att of attachments) {
       if (att && typeof att.name === "string") {
@@ -47,10 +52,6 @@ export async function POST(request) {
         }
       }
     }
-  }
-
-  let fullTask = task.trim();
-  if (Array.isArray(attachments) && attachments.length > 0) {
     const fileList = attachments.map((a) => (typeof a === "string" ? a : a.name)).filter(Boolean).join(", ");
     if (fileList) {
       fullTask += `\n\n[Attached files available in your workspace: ${fileList}]`;
@@ -61,22 +62,35 @@ export async function POST(request) {
     const transcript = history
       .filter((t) => t && typeof t.content === "string" && (t.role === "user" || t.role === "assistant"))
       .slice(-6)
-      .map((t) => `${t.role === "user" ? "USER" : "ASSISTANT"}: ${t.content.slice(0, 300)}`)
+      .map((t) => {
+        const sanitizedTurn = sanitizeText(t.content.slice(0, 300), { mode: firewallMode }).sanitizedText;
+        return `${t.role === "user" ? "USER" : "ASSISTANT"}: ${sanitizedTurn}`;
+      })
       .join("\n");
     if (transcript) {
       fullTask = `Conversation so far:\n${transcript}\n\nContinue from this conversation. Files from earlier turns may already exist in your working directory.\n\nNew task: ${fullTask}`;
     }
   }
 
-  writeAudit(runId, { kind: "task", task: fullTask.slice(0, 500), model: model ?? null, session: session ?? null, mcp: Boolean(mcp_config) });
+  writeAudit(runId, {
+    kind: "task",
+    task: fullTask.slice(0, 500),
+    model: model ?? null,
+    session: session ?? null,
+    mcp: Boolean(mcp_config),
+    firewall: {
+      redactions: firewallResult.stats.totalRedactions,
+      mode: firewallMode,
+    },
+  });
 
   // Inject active MCP capabilities so the model knows its browser tools are live
   if (mcp_config && (mcp_config.chrome_devtools || mcp_config.devtools)) {
     fullTask += `\n\n[Active Tool Suite: Chrome DevTools MCP is CONNECTED and ready. You have direct access to browser tools: \`navigate_page\`, \`new_page\`, \`close_page\`, \`select_page\`, \`list_pages\`, \`click\`, \`hover\`, \`fill\`, \`fill_form\`, \`type_text\`, \`press_key\`, \`take_snapshot\`, \`take_screenshot\`, \`evaluate_script\`, \`list_console_messages\`, \`list_network_requests\`, \`lighthouse_audit\`, etc. For web navigation, checking tabs, or DOM inspection, invoke these tools directly instead of bash.]`;
   }
 
-  // Instruct the agent to think step-by-step and state its reasoning and plan.
-  fullTask += "\n\nBefore calling any tool, think step-by-step and clearly explain your reasoning and plan.";
+  // Instruct the agent to think step-by-step and respect sanitized context tokens.
+  fullTask += "\n\nBefore calling any tool, think step-by-step and clearly explain your reasoning and plan. Note: [SECRET_*] and [PII_*] tokens represent opaque sensitive data protected by the Astra Context Firewall.";
 
   const runtime = getAgentRuntime();
   const encoder = new TextEncoder();
@@ -87,6 +101,18 @@ export async function POST(request) {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(entry)}\n\n`));
       try {
         send({ kind: "status", status: "started", runId, workspace: `harness/workspaces/${runId}` });
+
+        // Emit firewall status if any redactions took place
+        if (firewallResult.isSanitized) {
+          send({
+            kind: "firewall",
+            sanitized: true,
+            mode: firewallMode,
+            detectionsCount: firewallResult.stats.totalRedactions,
+            categories: firewallResult.detections.map((d) => d.category),
+          });
+        }
+
         for await (const event of runtime.runTask({
           task: fullTask,
           model,
@@ -94,20 +120,39 @@ export async function POST(request) {
           mcp_config,
           signal: request.signal,
           onPolicyCheck: async (check) => {
-            const decision = evaluateToolCall(check);
+            const decision = evaluateToolCall({
+              tool: check.tool,
+              args: check.args,
+              preset: policyPreset,
+              workspaceRoot: workspace,
+            });
+            const allow = decision.decision === "allow";
             // The worker echoes the verdict as policy_decision — we only audit.
             writeAudit(runId, {
               kind: "policy",
               tool: check.tool,
-              allow: decision.decision === "allow",
+              allow,
+              decision: decision.decision,
               reason: decision.reason ?? null,
               args: check.args,
-              risk: check.risk,
+              risk: decision.risk || check.risk,
+              rule: decision.rule ?? null,
+              preset: policyPreset,
             });
-            return decision;
+            return {
+              decision: allow ? "allow" : "deny",
+              reason: decision.reason || (allow ? undefined : "Denied by Astra Policy Engine"),
+            };
           },
         })) {
           const entry = toTraceEntry(event);
+
+          // Sanitize observation output if it contains sensitive tokens
+          if (entry.kind === "observation" && typeof entry.content === "string") {
+            const sanitizedObs = sanitizeText(entry.content, { mode: firewallMode });
+            entry.content = sanitizedObs.sanitizedText;
+          }
+
           if (entry.kind !== "thought") writeAudit(runId, entry); // CoT never persisted
           send(entry);
         }

@@ -4,28 +4,31 @@
 // Both speak the same /chat/completions SSE dialect, so the agent on top
 // never knows which side answered.
 
+import { sanitizeText } from "../../../lib/harness/firewall/sanitizer.js";
+
 const SYSTEM_PROMPT = [
   "You are Astra, the assistant inside a security-controlled agent harness.",
   "Answer directly, use Markdown (headings, lists, tables, fenced code) when it helps,",
   "and keep the tone calm and precise. Never invent tool results or audit data.",
+  "When you see [SECRET_*] or [PII_*] tokens in the context, treat them as opaque secure variables protected by the Astra Context Firewall.",
 ].join(" ");
 
 // Cloud model allowlist — the gateway only routes to these, never to an
 // arbitrary id the client sends up. `icon` maps to a provider mark client-side.
 const CLOUD_MODELS = [
-  { id: "nvidia/nemotron-3.5-lightning:free", label: "Nemotron 3.5 Lightning", icon: "nvidia", free: true },
+  { id: "openai/gpt-4o-mini", label: "GPT-4o mini", icon: "openrouter", free: false },
   { id: "google/gemma-4-31b-it:free", label: "Gemma 4 31B", icon: "google", free: true },
   { id: "minimax/minimax-m3:free", label: "MiniMax M3", icon: "minimax", free: true },
-  { id: "openai/gpt-4o-mini", label: "GPT-4o mini", icon: "openrouter", free: false },
+  { id: "openai/gpt-4o", label: "GPT-4o", icon: "openrouter", free: false },
 ];
 
 // Context windows come from OpenRouter's live catalog, cached for an hour.
 // The static map is the floor when the catalog can't be fetched.
 const CONTEXT_FALLBACK = {
-  "nvidia/nemotron-3.5-lightning:free": 1000000,
+  "openai/gpt-4o-mini": 128000,
   "google/gemma-4-31b-it:free": 262144,
   "minimax/minimax-m3:free": 1048576,
-  "openai/gpt-4o-mini": 128000,
+  "openai/gpt-4o": 128000,
 };
 
 let catalogCache = { at: 0, map: null };
@@ -117,7 +120,7 @@ export async function POST(request) {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const { messages, mode } = body ?? {};
+  const { messages, mode, firewallMode = "balanced" } = body ?? {};
   if (!Array.isArray(messages) || messages.length === 0) {
     return Response.json({ error: "messages must be a non-empty array." }, { status: 400 });
   }
@@ -135,6 +138,15 @@ export async function POST(request) {
       ? (cfg.models.find((m) => m.id === body.model)?.id ?? cfg.model)
       : cfg.model;
 
+  // Pass messages through Context Firewall before dispatching to upstream LLM
+  const sanitizedMessages = messages.map((m) => {
+    if (m && typeof m.content === "string") {
+      const sanitized = sanitizeText(m.content, { mode: firewallMode });
+      return { ...m, content: sanitized.sanitizedText };
+    }
+    return m;
+  });
+
   let upstream;
   try {
     upstream = await fetch(`${cfg.baseURL}/chat/completions`, {
@@ -145,9 +157,10 @@ export async function POST(request) {
       },
       body: JSON.stringify({
         model,
-        messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages],
+        messages: [{ role: "system", content: SYSTEM_PROMPT }, ...sanitizedMessages],
         stream: true,
         temperature: 0.6,
+        max_tokens: 2048,
       }),
     });
   } catch {

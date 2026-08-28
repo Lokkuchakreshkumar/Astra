@@ -42,3 +42,4 @@ next-env.d.ts
 harness/audit/
 harness/workspaces/
 harness/python/.venv/
+scratch/

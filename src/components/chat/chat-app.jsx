@@ -74,6 +74,8 @@ const shortModel = (full) => (full ? full.split("/").pop().replace(/:free$/, "")
 const fmtContext = (n) =>
   n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}k`;
 
+const fmtNumber = (n) => Number(n || 0).toLocaleString("en-US");
+
 function ProviderIcon({ icon, size = 14 }) {
   const Cmp = PROVIDER_ICONS[icon];
   if (Cmp) return <Cmp size={size} className="shrink-0" aria-hidden="true" />;
@@ -1339,7 +1341,8 @@ export function ChatApp() {
             {/* Context window meter — recomputes when the model changes */}
             {mode === "cloud" && currentCloud?.context ? (
               <span
-                title={`≈${usedTokens.toLocaleString()} of ${currentCloud.context.toLocaleString()} tokens (chars/4 estimate)`}
+                suppressHydrationWarning
+                title={`≈${fmtNumber(usedTokens)} of ${fmtNumber(currentCloud.context)} tokens (chars/4 estimate)`}
                 className="hidden h-7 items-center gap-1.5 rounded-full border border-border/60 bg-[#f9f9f9] px-2.5 font-mono text-[10px] text-muted-foreground sm:flex"
               >
                 <span className="h-1 w-8 overflow-hidden rounded-full bg-black/[0.08]">
