@@ -59,6 +59,12 @@ export function Header() {
         >
           FAQ
         </a>
+        <a
+          href="/admin"
+          className="transition-colors hover:text-foreground"
+        >
+          Admin
+        </a>
       </nav>
 
       {/* Right actions: GitHub link + CTA Button */}

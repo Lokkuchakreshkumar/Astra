@@ -10,6 +10,7 @@ import {
   PanelLeft,
   PanelLeftClose,
   Search,
+  ShieldCheck,
   SquarePen,
   Trash2,
   X,
@@ -213,6 +214,7 @@ export function SidebarNav({
         <GlideGroup collapsed={collapsed}>
           <RailButton icon={<SquarePen className="size-4" />} label="New chat" onClick={onNewChat} />
           <RailButton icon={<Home className="size-4" />} label="Home" href="/" />
+          <RailButton icon={<ShieldCheck className="size-4" />} label="Admin" href="/admin" />
         </GlideGroup>
 
         {/* Chat history with the expanding search storyboard */}

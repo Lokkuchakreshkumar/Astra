@@ -57,16 +57,112 @@ function cloudModels() {
   return CLOUD_MODELS;
 }
 
-function providerConfig(mode) {
-  if (mode === "local") {
+const LOCAL_CANDIDATE_URLS = [
+  process.env.LOCAL_LLM_BASE_URL,
+  "http://127.0.0.1:1234/v1",
+  "http://localhost:1234/v1",
+  "http://127.0.0.1:11434/v1",
+  "http://localhost:11434/v1",
+  "http://127.0.0.1:8000/v1",
+  "http://localhost:8000/v1",
+  "http://127.0.0.1:8080/v1",
+].filter(Boolean);
+
+async function probeLocalEndpoint(rawBaseUrl, apiKey = "ollama") {
+  if (!rawBaseUrl) return null;
+  const baseURL = rawBaseUrl.replace(/\/+$/, "");
+  try {
+    const res = await fetch(`${baseURL}/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(1200),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    const data = Array.isArray(json?.data) ? json.data : Array.isArray(json?.models) ? json.models : [];
+
+    const modelList = data
+      .map((m) => {
+        const id = m?.id || m?.name || (typeof m === "string" ? m : null);
+        if (!id) return null;
+        const isEmbedding = id.toLowerCase().includes("embed");
+        return {
+          id,
+          label: id.split("/").pop() || id,
+          isEmbedding,
+        };
+      })
+      .filter(Boolean);
+
+    const chatModels = modelList.filter((m) => !m.isEmbedding);
+    const primary = (chatModels.length > 0 ? chatModels[0].id : modelList[0]?.id) || "default";
+
     return {
-      mode,
-      baseURL: (process.env.LOCAL_LLM_BASE_URL || "http://localhost:11434/v1").replace(/\/+$/, ""),
-      apiKey: process.env.LOCAL_LLM_API_KEY || "ollama",
+      baseURL,
+      ready: true,
+      model: process.env.LOCAL_LLM_MODEL || primary,
+      models: modelList.map((m) => ({ id: m.id, label: m.label, free: true })),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveLocalProvider() {
+  const envUrl = process.env.LOCAL_LLM_BASE_URL;
+  const apiKey = process.env.LOCAL_LLM_API_KEY || "ollama";
+
+  if (envUrl) {
+    const probed = await probeLocalEndpoint(envUrl, apiKey);
+    if (probed) {
+      return {
+        mode: "local",
+        baseURL: probed.baseURL,
+        apiKey,
+        model: probed.model,
+        models: probed.models,
+        ready: true,
+        configured: true,
+      };
+    }
+    return {
+      mode: "local",
+      baseURL: envUrl.replace(/\/+$/, ""),
+      apiKey,
       model: process.env.LOCAL_LLM_MODEL || "llama3.1:8b",
-      configured: true, // local servers need no key
+      models: [],
+      ready: false,
+      configured: true,
     };
   }
+
+  // Probe all candidates in parallel
+  const probes = await Promise.all(LOCAL_CANDIDATE_URLS.map((url) => probeLocalEndpoint(url, apiKey)));
+  const found = probes.find(Boolean);
+  if (found) {
+    return {
+      mode: "local",
+      baseURL: found.baseURL,
+      apiKey,
+      model: found.model,
+      models: found.models,
+      ready: true,
+      configured: true,
+    };
+  }
+
+  return {
+    mode: "local",
+    baseURL: "http://127.0.0.1:1234/v1",
+    apiKey,
+    model: process.env.LOCAL_LLM_MODEL || "llama3.1:8b",
+    models: [],
+    ready: false,
+    configured: true,
+  };
+}
+
+function cloudProviderConfig() {
   const apiKey = (process.env.OPENROUTER_API_KEY || process.env.OPENROUTER_KEY || "").trim();
   const models = cloudModels();
   return {
@@ -83,8 +179,8 @@ function providerConfig(mode) {
 
 // GET → which providers are ready, so the UI can show an honest status pill.
 export async function GET() {
-  const cloud = providerConfig("cloud");
-  const local = providerConfig("local");
+  const cloud = cloudProviderConfig();
+  const local = await resolveLocalProvider();
   const ctx = await contextMap();
   return Response.json({
     cloud: {
@@ -92,21 +188,13 @@ export async function GET() {
       models: cloud.models.map((m) => ({ ...m, context: ctx[m.id] ?? null })),
       ready: cloud.configured,
     },
-    local: { model: local.model, baseURL: local.baseURL, ready: await pingLocal(local) },
+    local: {
+      model: local.model,
+      models: local.models,
+      baseURL: local.baseURL,
+      ready: local.ready,
+    },
   });
-}
-
-async function pingLocal(local) {
-  try {
-    const res = await fetch(`${local.baseURL}/models`, {
-      headers: { Authorization: `Bearer ${local.apiKey}` },
-      signal: AbortSignal.timeout(1500),
-      cache: "no-store",
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
 }
 
 export async function POST(request) {
@@ -144,18 +232,22 @@ export async function POST(request) {
     }
   }
 
-  const cfg = providerConfig(mode === "local" ? "local" : "cloud");
-  if (!cfg.configured) {
-    return Response.json(
-      { error: "Cloud mode needs an OpenRouter key. Set OPENROUTER_KEY in .env and restart the dev server." },
-      { status: 400 }
-    );
+  let cfg;
+  let model;
+
+  if (mode === "local") {
+    cfg = await resolveLocalProvider();
+    model = (body?.model && body.model.trim()) || cfg.model;
+  } else {
+    cfg = cloudProviderConfig();
+    if (!cfg.configured) {
+      return Response.json(
+        { error: "Cloud mode needs an OpenRouter key. Set OPENROUTER_KEY in .env and restart the dev server." },
+        { status: 400 }
+      );
+    }
+    model = cfg.models.find((m) => m.id === body?.model)?.id ?? cfg.model;
   }
-  // Cloud: honor the pick only if it is on the allowlist; local: env-configured.
-  const model =
-    cfg.mode === "cloud"
-      ? (cfg.models.find((m) => m.id === body.model)?.id ?? cfg.model)
-      : cfg.model;
 
   let upstream;
   try {
@@ -177,7 +269,7 @@ export async function POST(request) {
       {
         error:
           cfg.mode === "local"
-            ? `Local model unreachable at ${cfg.baseURL}. Start Ollama (\`ollama serve\`) or LM Studio, or point LOCAL_LLM_BASE_URL at your server.`
+            ? `Local model unreachable at ${cfg.baseURL}. Ensure LM Studio (http://127.0.0.1:1234) or Ollama is running and has a model loaded.`
             : "Could not reach OpenRouter. Check the network connection.",
       },
       { status: 502 }

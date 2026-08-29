@@ -40,6 +40,7 @@ import { SidebarNav } from "@/components/chat/sidebar-nav";
 import { AnimatedToastStack, useAnimatedToastStack } from "@/components/oa/animated-toast-stack";
 import { CodeSidePanel } from "@/components/chat/code-side-panel";
 import { createShader, playSweep, accentChain, ACCENTS } from "glimm";
+import { useAdminSettings } from "@/lib/admin-settings";
 
 /* The built-in "prism" palette is only cyan→indigo→magenta, so a sweep
  * reads as blue/purple. Build a true full-spectrum rainbow instead. */
@@ -158,6 +159,7 @@ export function ChatApp() {
   const [mode, setMode] = React.useState("cloud");
   const [config, setConfig] = React.useState(DEFAULT_CONFIG);
   const [cloudModel, setCloudModel] = React.useState("nvidia/nemotron-3.5-lightning:free");
+  const [localModel, setLocalModel] = React.useState("");
   const [messages, setMessages] = React.useState([]);
   const [sessions, setSessions] = React.useState([]);
   const [sessionId, setSessionId] = React.useState(() => crypto.randomUUID());
@@ -166,6 +168,14 @@ export function ChatApp() {
   const [error, setError] = React.useState(null);
   const [agentMode, setAgentMode] = React.useState(false);
   const [activeCodePanel, setActiveCodePanel] = React.useState(null);
+  const { settings: adminSettings } = useAdminSettings();
+
+  // When admin disables agent capability, gracefully disengage any active agent mode
+  React.useEffect(() => {
+    if (!adminSettings.agentEnabled && agentMode) {
+      setAgentMode(false);
+    }
+  }, [adminSettings.agentEnabled, agentMode]);
 
   // MCP & Attachments State
   const [plusOpen, setPlusOpen] = React.useState(false);
@@ -360,8 +370,8 @@ export function ChatApp() {
     return usable.find((m) => m.free) ?? usable[0] ?? null;
   }
 
-  // Fetch real gateway config on mount
-  React.useEffect(() => {
+  // Fetch real gateway config on mount & on mode switch
+  const refreshConfig = React.useCallback(() => {
     fetch("/api/chat")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -373,10 +383,20 @@ export function ChatApp() {
               return valid ? current : (data.cloud.model || data.cloud.models[0].id);
             });
           }
+          if (data.local?.model) {
+            setLocalModel((current) => {
+              const valid = data.local.models?.some((m) => m.id === current);
+              return valid ? current : data.local.model;
+            });
+          }
         }
       })
       .catch(() => {});
   }, []);
+
+  React.useEffect(() => {
+    refreshConfig();
+  }, [refreshConfig, mode]);
 
   // Ensure cloudModel always points to an existing allowed model
   React.useEffect(() => {
@@ -512,7 +532,7 @@ export function ChatApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode,
-          model: mode === "cloud" ? useModel : undefined,
+          model: mode === "cloud" ? useModel : (localModel || config?.local?.model || undefined),
           // full attachment objects (encoding + content) so the server can
           // index them in the RAG knowledge base; undefined on retry turns
           attachments: userMsg.attachments?.length ? userMsg.attachments : undefined,
@@ -541,20 +561,34 @@ export function ChatApp() {
 
       // The gateway passes provider SSE through untouched; parse deltas here.
       await streamSse(res.body, (delta) => {
-        if (!delta.content && !delta.reasoning) return;
+        const reasoningDelta = delta.reasoning_content || delta.reasoning || delta.thought || "";
+        const contentDelta = delta.content || "";
+        if (!contentDelta && !reasoningDelta) return;
         setMessages((prev) => {
           const next = [...prev];
           const last = { ...next[next.length - 1] };
-          if (delta.reasoning) last.reasoning += delta.reasoning;
-          if (delta.content) {
+          if (reasoningDelta) last.reasoning += reasoningDelta;
+          if (contentDelta) {
             if (last.reasoning && last.reasoningMs == null) {
               last.reasoningMs = Date.now() - last.t0;
             }
-            last.content += delta.content;
+            last.content += contentDelta;
           }
           next[next.length - 1] = last;
           return next;
         });
+      });
+
+      // Ensure final reasoning duration is locked in
+      setMessages((prev) => {
+        const next = [...prev];
+        const last = { ...next[next.length - 1] };
+        if (last && last.reasoning && last.reasoningMs == null) {
+          last.reasoningMs = Date.now() - last.t0;
+          next[next.length - 1] = last;
+          return next;
+        }
+        return prev;
       });
     } catch (err) {
       if (err.name !== "AbortError") {
@@ -1065,9 +1099,20 @@ export function ChatApp() {
           claim={mode === "cloud" ? "Cloud mode has no key." : "Local model is offline."}
           icon={<ShieldAlert className="size-4" />}
         >
-          {mode === "cloud"
-            ? "Add OPENROUTER_KEY to .env and restart the dev server."
-            : `Nothing answered at ${active.baseURL}. Start Ollama or LM Studio, then flip the mode to re-check.`}
+          <div className="flex items-center justify-between gap-2">
+            <span>
+              {mode === "cloud"
+                ? "Add OPENROUTER_KEY to .env and restart the dev server."
+                : `Nothing answered at ${active?.baseURL || "http://127.0.0.1:1234"}. Make sure LM Studio (port 1234) or Ollama (port 11434) is running with a model loaded.`}
+            </span>
+            <button
+              type="button"
+              onClick={refreshConfig}
+              className="ml-2 shrink-0 cursor-pointer rounded-md border border-border/70 bg-white px-2.5 py-0.5 text-xs font-medium text-foreground hover:bg-secondary active:scale-95"
+            >
+              Re-check
+            </button>
+          </div>
         </NoticeStrip>
       ) : null}
 
@@ -1107,7 +1152,7 @@ export function ChatApp() {
           rows={1}
           value={input}
           autoFocus
-          placeholder={agentMode ? "Give the agent a task…" : "Ask anything…"}
+          placeholder={adminSettings.agentEnabled && agentMode ? "Give the agent a task…" : "Ask anything…"}
           onChange={(event) => {
             setInput(event.target.value);
             autosize(event.target);
@@ -1247,25 +1292,27 @@ export function ChatApp() {
               )}
             </div>
 
-            <button
-              type="button"
-              aria-pressed={agentMode}
-              title="Agent mode — OpenHands runs tools under the policy engine"
-              onClick={() => {
-                const next = !agentMode;
-                setAgentMode(next);
-                if (next) celebrate(); // rainbow sweep, like picking the flagship
-              }}
-              className={cn(
-                "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium outline-none transition-all focus-visible:ring-2 focus-visible:ring-ring/50",
-                agentMode
-                  ? "bg-ink text-white shadow-xs"
-                  : "border border-border/60 bg-[#f9f9f9] text-foreground hover:bg-secondary"
-              )}
-            >
-              <Bot className="size-3.5" />
-              Agent
-            </button>
+            {adminSettings.agentEnabled && (
+              <button
+                type="button"
+                aria-pressed={agentMode}
+                title="Agent mode — OpenHands runs tools under the policy engine"
+                onClick={() => {
+                  const next = !agentMode;
+                  setAgentMode(next);
+                  if (next) celebrate(); // rainbow sweep, like picking the flagship
+                }}
+                className={cn(
+                  "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium outline-none transition-all focus-visible:ring-2 focus-visible:ring-ring/50",
+                  agentMode
+                    ? "bg-ink text-white shadow-xs"
+                    : "border border-border/60 bg-[#f9f9f9] text-foreground hover:bg-secondary"
+                )}
+              >
+                <Bot className="size-3.5" />
+                Agent
+              </button>
+            )}
 
             {/* Mode Selector (Cloud vs Local) */}
             <Dropdown
@@ -1368,13 +1415,51 @@ export function ChatApp() {
               </Dropdown>
             ) : null}
 
-            {/* Real Local Model Display */}
+            {/* Real Local Model Display / Selector */}
             {mode === "local" && active ? (
-              <span className="flex h-7 items-center gap-1.5 rounded-full border border-border/60 bg-[#f9f9f9] px-2.5 text-xs font-medium text-muted-foreground">
-                <span className={readyDot} />
-                <HardDrive className="size-3 text-muted-foreground" />
-                <span className="max-w-32 truncate">{active.model || "Local model"}</span>
-              </span>
+              active.models?.length > 1 ? (
+                <Dropdown
+                  align="end"
+                  side="top"
+                  panelClassName="min-w-60"
+                  trigger={(open) => (
+                    <span className="flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-border/60 bg-[#f9f9f9] px-2.5 text-xs font-medium text-foreground transition-all hover:bg-secondary">
+                      <span className={readyDot} />
+                      <HardDrive className="size-3 text-muted-foreground" />
+                      <span className="max-w-36 truncate">{localModel || active.model || "Local model"}</span>
+                      <ChevronDown
+                        className={cn(
+                          "size-3 text-muted-foreground transition-transform duration-150",
+                          open && "rotate-180"
+                        )}
+                      />
+                    </span>
+                  )}
+                >
+                  {active.models.map((m) => (
+                    <DropdownItem
+                      key={m.id}
+                      selected={m.id === (localModel || active.model)}
+                      onSelect={() => setLocalModel(m.id)}
+                      className="justify-between"
+                    >
+                      <div className="flex items-center gap-2 truncate">
+                        <HardDrive className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{m.label || m.id}</span>
+                      </div>
+                      {m.id === (localModel || active.model) ? <Check className="size-3 text-primary" /> : null}
+                    </DropdownItem>
+                  ))}
+                </Dropdown>
+              ) : (
+                <span className="flex h-7 items-center gap-1.5 rounded-full border border-border/60 bg-[#f9f9f9] px-2.5 text-xs font-medium text-foreground">
+                  <span className={readyDot} />
+                  <HardDrive className="size-3 text-muted-foreground" />
+                  <span className="max-w-36 truncate" title={localModel || active.model}>
+                    {localModel || active.model || "Local model"}
+                  </span>
+                </span>
+              )
             ) : null}
 
             {/* Context window meter — recomputes when the model changes */}
