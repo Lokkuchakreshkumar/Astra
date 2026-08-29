@@ -4,6 +4,7 @@ import readline from "node:readline";
 
 const WORKER = path.join(process.cwd(), "harness", "python", "agent_worker.py");
 const PYTHON = path.join(process.cwd(), "harness", "python", ".venv", "bin", "python");
+const VENV_BIN = path.dirname(PYTHON);
 
 /**
  * OpenHands runtime adapter — spawns the SDK worker and normalizes its
@@ -13,13 +14,15 @@ const PYTHON = path.join(process.cwd(), "harness", "python", ".venv", "bin", "py
 export const openhandsRuntime = {
   id: "openhands",
 
-  async *runTask({ task, model, workspace, mcp_config, signal, onPolicyCheck }) {
+  async *runTask({ task, model, workspace, mcp_config, session, signal, onPolicyCheck }) {
     const child = spawn(PYTHON, [WORKER], {
       cwd: workspace,
-      env: process.env,
+      // Put the harness venv first on PATH: the agent's terminal then gets a
+      // python3 with pandas/openpyxl/python-docx/pypdf for office documents.
+      env: { ...process.env, PATH: `${VENV_BIN}:${process.env.PATH}` },
       stdio: ["pipe", "pipe", "pipe"],
     });
-    child.stdin.write(JSON.stringify({ task, model, mcp_config: mcp_config || undefined }) + "\n");
+    child.stdin.write(JSON.stringify({ task, model, mcp_config: mcp_config || undefined, session: session || undefined }) + "\n");
 
     const stderrChunks = [];
     child.stderr.on("data", (chunk) => stderrChunks.push(chunk));

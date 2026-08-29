@@ -41,4 +41,5 @@ next-env.d.ts
 # Astra harness artifacts
 harness/audit/
 harness/workspaces/
+harness/data/
 harness/python/.venv/

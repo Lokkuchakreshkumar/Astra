@@ -1,22 +1,34 @@
 /**
- * Policy Engine v1 — every tool call crosses this desk before execution.
- * Fail-closed by contract with the worker: silence or timeout means deny.
- * Later: declarative YAML rules, per-capability permissions, HITL approval.
+ * Legacy policy entry point — kept for backward compatibility with
+ * src/app/api/agent/route.js (OpenHands path). New code should use
+ * src/lib/harness/policy/engine.js directly.
+ *
+ * Behavior preserved: deny-pattern matches deny; everything else allows.
+ * Now implemented over the Phase-24 engine's default rule set.
  */
-const DENY_PATTERNS = [
-  { re: /\brm\s+-[a-z]*r[a-z]*f\b/i, rule: "recursive-force-delete" },
-  { re: /\bsudo\b/i, rule: "privilege-escalation" },
-  { re: /\bmkfs\b|\bdd\b[^|;]*of=\/dev\//i, rule: "disk-destruction" },
-  { re: /\b(shutdown|reboot|halt|poweroff)\b/i, rule: "power-control" },
-  { re: /:\(\)\s*\{/, rule: "fork-bomb" },
-  { re: /\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z|fi)?sh\b/i, rule: "pipe-to-shell" },
-];
+import { ulid } from "ulid";
+import { createPolicyEngine } from "./policy/engine.js";
 
-export function evaluateToolCall({ tool, args }) {
-  const haystack = `${tool ?? ""} ${typeof args === "string" ? args : JSON.stringify(args ?? "")}`;
-  const hit = DENY_PATTERNS.find((pattern) => pattern.re.test(haystack));
-  if (hit) {
-    return { decision: "deny", reason: `Blocked by policy: ${hit.rule} is not permitted` };
-  }
-  return { decision: "allow" };
+const engine = createPolicyEngine();
+
+export function evaluateToolCall({ tool, args, actorId = "agent", workspaceId }) {
+  const decision = engine.evaluate({
+    id: ulid(),
+    v: 1,
+    actor: { id: actorId, roles: ["agent"] },
+    workspaceId: workspaceId ?? "01ARZ3NDEKTSV4RRFFQ69G5FAV", // legacy path predates workspaces
+    sessionId: null,
+    taskId: null,
+    action: "tool.invoke",
+    tool: tool ?? null,
+    argsSummary: `${tool ?? ""} ${typeof args === "string" ? args : JSON.stringify(args ?? "")}`.slice(0, 4000),
+    risk: "medium",
+    context: { privacyClass: "internal", provenanceClasses: [], budgetExceeded: false },
+  });
+  return decision.decision === "deny"
+    ? { decision: "deny", reason: decision.reason }
+    : { decision: "allow" };
 }
+
+export { createPolicyEngine } from "./policy/engine.js";
+export { createDefaultPolicyRules, policyRuleSchema } from "./policy/rules.js";

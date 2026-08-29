@@ -19,13 +19,12 @@ import {
   TriangleAlert,
   Plus,
   Paperclip,
-  FileText,
-  X,
   Layers,
   Terminal,
 } from "lucide-react";
 import { SiNvidia, SiGoogle, SiMinimax, SiOpenrouter } from "@icons-pack/react-simple-icons";
 import { cn } from "@/lib/cn";
+import { FileChip, isTextLike } from "@/components/chat/file-chip";
 import { Button } from "@/components/oa/button";
 import { Dropdown, DropdownItem } from "@/components/oa/dropdown";
 import { NoticeStrip } from "@/components/oa/notice-strip";
@@ -207,6 +206,11 @@ export function ChatApp() {
     const files = Array.from(event.target.files || []);
     if (!files.length) return;
     files.forEach((file) => {
+      // Text files (small ones) are read as text so their content can be
+      // inlined into the prompt. EVERYTHING else (xlsx, pdf, docx, images...)
+      // is read as a base64 data URL — never as text, which corrupts binary
+      // files both on screen and in the agent workspace.
+      const textLike = isTextLike(file.name, file.type) && file.size <= 250000;
       const reader = new FileReader();
       reader.onload = (e) => {
         setAttachments((prev) => [
@@ -215,14 +219,15 @@ export function ChatApp() {
             name: file.name,
             size: file.size,
             type: file.type,
+            encoding: textLike ? "text" : "base64",
             content: typeof e.target?.result === "string" ? e.target.result : "",
           },
         ]);
       };
-      if (file.type.startsWith("image/") || file.size > 250000) {
-        reader.readAsDataURL(file);
-      } else {
+      if (textLike) {
         reader.readAsText(file);
+      } else {
+        reader.readAsDataURL(file);
       }
     });
     event.target.value = "";
@@ -414,7 +419,12 @@ export function ChatApp() {
         title,
         titleGenerated,
         // Live thought is display-only — it never enters session storage.
-        messages: messages.map(({ thought, ...rest }) => rest),
+        // Attachment bytes are stripped too (metadata keeps the chips intact
+        // on reload without blowing the localStorage quota).
+        messages: messages.map(({ thought, ...rest }) => ({
+          ...rest,
+          attachments: rest.attachments?.map(({ content, encoding, ...meta }) => meta),
+        })),
         mode,
         model: cloudModel,
         updatedAt: Date.now(),
@@ -433,6 +443,21 @@ export function ChatApp() {
     el.style.height = Math.min(el.scrollHeight, 180) + "px";
   };
 
+  // Inline genuinely-textual attachments for the model; binaries are named
+  // only. Runs at request time so the visible transcript stays clean.
+  function contentForModel(m) {
+    if (m.role !== "user" || !Array.isArray(m.attachments) || !m.attachments.length) {
+      return m.content;
+    }
+    const parts = m.attachments.map((a) => {
+      if (a.encoding === "text" && typeof a.content === "string") {
+        return `[File: ${a.name}]\n${a.content.slice(0, 4000)}`;
+      }
+      return `[File: ${a.name} — ${a.type || "binary file"}${a.size != null ? `, ${a.size} bytes` : ""}; content not shown inline]`;
+    });
+    return `${m.content}\n\nAttached files:\n${parts.join("\n\n")}`;
+  }
+
   async function send(rawText, base, opts = {}) {
     const text = (rawText !== undefined ? rawText : input).trim();
     const hasAttachments = attachments.length > 0;
@@ -441,18 +466,21 @@ export function ChatApp() {
 
     setError(null);
     const useModel = opts.model ?? (mode === "cloud" ? cloudModel : config?.local?.model);
-    
-    let promptText = text;
-    if (hasAttachments && !opts.auto) {
-      const attachInfo = attachments
-        .map((a) => `[File: ${a.name}]\n${typeof a.content === "string" ? a.content.slice(0, 4000) : ""}`)
-        .join("\n\n");
-      promptText = text ? `${text}\n\nAttached files:\n${attachInfo}` : `Attached files:\n${attachInfo}`;
-    }
+
+    // The displayed user turn stays clean: typed text + attachment chips.
+    // File BYTES never enter message content. For the model, text files are
+    // inlined at request time (contentForModel); binaries are only named, so
+    // the transcript never carries mojibake and retries work even after the
+    // composer state is cleared (the data rides on the user message itself).
+    const userMsg = {
+      id: crypto.randomUUID(),
+      role: "user",
+      content: text || attachments.map((a) => a.name).join(", "),
+      ...(hasAttachments ? { attachments: attachments.map((a) => ({ ...a })) } : {}),
+    };
 
     // opts.history carries the user turn for a fallback retry; otherwise add it.
-    const history =
-      opts.history ?? [...(base ?? messages), { id: crypto.randomUUID(), role: "user", content: promptText }];
+    const history = opts.history ?? [...(base ?? messages), userMsg];
     const asstMsg = {
       id: crypto.randomUUID(),
       role: "assistant",
@@ -485,9 +513,12 @@ export function ChatApp() {
         body: JSON.stringify({
           mode,
           model: mode === "cloud" ? useModel : undefined,
+          // full attachment objects (encoding + content) so the server can
+          // index them in the RAG knowledge base; undefined on retry turns
+          attachments: userMsg.attachments?.length ? userMsg.attachments : undefined,
           messages: history
             .filter((m) => m.role === "user" || m.role === "assistant")
-            .map(({ role, content }) => ({ role, content })),
+            .map((m) => ({ role: m.role, content: contentForModel(m) })),
         }),
         signal: controller.signal,
       });
@@ -585,6 +616,9 @@ export function ChatApp() {
       id: crypto.randomUUID(),
       role: "user",
       content: text || (currentAttachments.length ? `Inspect files: ${currentAttachments.map((a) => a.name).join(", ")}` : "Task"),
+      ...(currentAttachments.length
+        ? { attachments: currentAttachments.map(({ name, size, type }) => ({ name, size, type })) }
+        : {}),
     };
     // opts.history carries the user turn (and any fallback note) for a retry.
     const history = opts.history ?? [...messages, userMsg];
@@ -616,7 +650,15 @@ export function ChatApp() {
     // Build active MCP config
     const mcpConfig = {};
     if (mcpDevToolsConnected) {
-      mcpConfig["chrome_devtools"] = {
+      // Ask the server how to reach a debuggable Chrome: the user's REAL
+      // profile when remote debugging is enabled there, else the dedicated
+      // astra profile on :9222, else let the MCP launch its own window.
+      let devtoolsCfg = null;
+      try {
+        const cfgRes = await fetch("/api/mcp-config", { cache: "no-store" });
+        if (cfgRes.ok) devtoolsCfg = (await cfgRes.json()).config;
+      } catch { }
+      mcpConfig["chrome_devtools"] = devtoolsCfg ?? {
         command: "npx",
         args: ["-y", "chrome-devtools-mcp@latest", "--allow-unrestricted-paths", "--no-usage-statistics"],
         transport: "stdio",
@@ -716,18 +758,28 @@ export function ChatApp() {
         setMessages((prev) => {
           const next = [...prev];
           const last = { ...next[next.length - 1] };
-          if (entry.kind === "message") {
-            const seenToolCall = last.events.some((e) => e.kind === "tool_call");
-            if (seenToolCall) {
-              last.content = last.content ? last.content + "\n\n" + entry.text : entry.text;
+          if (entry.kind === "message_delta") {
+            // Streamed answer text: append live; the full "message" entry that
+            // follows replaces it (see deltaStreamed) instead of duplicating.
+            last.content = (last.content || "") + entry.text;
+            last.deltaStreamed = true;
+          } else if (entry.kind === "message") {
+            if (last.deltaStreamed) {
+              last.content = entry.text;
+              last.deltaStreamed = false;
             } else {
-              // A public message before the first tool call is the agent's
-              // stated plan — it leads the trace as the Thinking row.
-              last.events = [...last.events, { kind: "plan", text: entry.text }];
-              last.thought = last.thought ? last.thought + "\n" + entry.text : entry.text;
-              last.reasoning = last.thought;
-              next[next.length - 1] = last;
-              return next;
+              const seenToolCall = last.events.some((e) => e.kind === "tool_call");
+              if (seenToolCall) {
+                last.content = last.content ? last.content + "\n\n" + entry.text : entry.text;
+              } else {
+                // A public message before the first tool call is the agent's
+                // stated plan — it leads the trace as the Thinking row.
+                last.events = [...last.events, { kind: "plan", text: entry.text }];
+                last.thought = last.thought ? last.thought + "\n" + entry.text : entry.text;
+                last.reasoning = last.thought;
+                next[next.length - 1] = last;
+                return next;
+              }
             }
           } else if (entry.kind === "done") {
             last.status = "done";
@@ -1041,22 +1093,11 @@ export function ChatApp() {
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-1 pb-2">
             {attachments.map((file, i) => (
-              <span
+              <FileChip
                 key={`${file.name}-${i}`}
-                className="flex h-6.5 items-center gap-1.5 rounded-full border border-border/70 bg-[#f6f6f6] py-1 pl-2.5 pr-1 text-[11.5px] text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-                style={{ animation: "pop-in 180ms cubic-bezier(0.23, 1, 0.32, 1) both" }}
-              >
-                <FileText className="size-3 text-muted-foreground" />
-                <span className="max-w-36 truncate font-medium">{file.name}</span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${file.name}`}
-                  onClick={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))}
-                  className="flex size-4.5 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-black/10 hover:text-foreground"
-                >
-                  <X className="size-2.5" />
-                </button>
-              </span>
+                file={file}
+                onRemove={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))}
+              />
             ))}
           </div>
         )}
@@ -1512,6 +1553,13 @@ const MessageRow = React.memo(function MessageRow({
           data-slot="message-content"
           className="max-w-[85%] rounded-[22px] border border-border/80 bg-white px-4 py-2.5 text-[15px] leading-relaxed text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:max-w-[75%]"
         >
+          {Array.isArray(message.attachments) && message.attachments.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {message.attachments.map((file, i) => (
+                <FileChip key={`${file.name}-${i}`} file={file} />
+              ))}
+            </div>
+          )}
           <div className="whitespace-pre-wrap">{message.content}</div>
         </div>
       </li>

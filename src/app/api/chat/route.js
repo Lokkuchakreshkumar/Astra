@@ -117,9 +117,31 @@ export async function POST(request) {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const { messages, mode } = body ?? {};
+  const { messages, mode, attachments } = body ?? {};
   if (!Array.isArray(messages) || messages.length === 0) {
     return Response.json({ error: "messages must be a non-empty array." }, { status: 400 });
+  }
+
+  // RAG: when the turn carries files, index them in the knowledge base and
+  // inject the grounded answer (+ sources) into the last user turn. Exact
+  // spreadsheet questions are computed deterministically inside the service.
+  // Silently skipped when the RAG service is down — chat keeps working.
+  if (Array.isArray(attachments) && attachments.length) {
+    try {
+      const { uploadAttachments, queryKnowledgeBase, ragContextBlock } = await import("@/lib/rag-service");
+      const docIds = await uploadAttachments(attachments);
+      const lastUser = [...messages].reverse().find((m) => m.role === "user");
+      if (lastUser) {
+        const question = String(lastUser.content).split("\n\nAttached files:")[0];
+        const rag = await queryKnowledgeBase(question, docIds.length ? docIds : undefined);
+        const block = ragContextBlock(rag);
+        if (block) {
+          lastUser.content = `${lastUser.content}\n\n${block}`;
+        }
+      }
+    } catch {
+      // RAG must never break the chat path
+    }
   }
 
   const cfg = providerConfig(mode === "local" ? "local" : "cloud");

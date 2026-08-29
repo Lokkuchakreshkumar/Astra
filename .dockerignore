@@ -1,0 +1,15 @@
+node_modules
+.next
+.git
+.kimi-code
+harness/data
+harness/workspaces
+harness/audit
+*.log
+.env
+.env.local
+docs
+tests
+scripts
+Dockerfile
+.dockerignore

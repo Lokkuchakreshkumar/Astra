@@ -1,0 +1,6 @@
+# Python deps for harness/python/agent_worker.py
+# Recreate with:
+#   python3 -m venv harness/python/.venv
+#   harness/python/.venv/bin/pip install -r harness/python/requirements.txt
+openhands-sdk>=1.44
+openhands-tools>=1.44

@@ -22,6 +22,10 @@ export function toTraceEntry(event) {
       };
     case "message":
       return { kind: "message", text: String(event.text ?? "").slice(0, 1500) };
+    case "message_delta":
+      // Streamed answer text (UX affordance; the full text still arrives as a
+      // "message" entry) — forwarded to the UI, never written to audit.
+      return { kind: "message_delta", text: String(event.text ?? "").slice(0, 2000) };
     case "policy_decision":
       return {
         kind: "policy",
